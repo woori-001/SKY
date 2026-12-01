@@ -683,6 +683,20 @@ body.mode-report .mp-m.on.has::after{background:var(--acc)}
 .cmp-tools{padding:12px 18px!important}
 .cmp-meta{display:flex;align-items:center;justify-content:space-between;gap:10px 16px;flex-wrap:wrap;margin-top:10px;padding-top:10px;border-top:1px dashed var(--line2);font-size:12.5px;color:var(--sub)}
 .cmp-meta b{color:var(--text)}
+.pol-basis{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}
+.pol-man{color:#a8650a;background:#fff3dc;border-radius:6px;padding:1px 7px;font-size:11.5px;font-weight:600}
+.pol-pick{display:inline-flex;align-items:center;gap:6px}
+.pol-pick select{height:30px;padding:0 8px;font-size:12.5px;border-radius:8px;border:1px solid var(--line2);background:#fff;max-width:280px}
+.dec-btns{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap}
+.snap-h{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-bottom:12px}
+.snap-h>div{background:var(--soft);border-radius:10px;padding:9px 12px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.snap-h .pol-man{align-self:flex-start}
+.snap-h small{color:var(--sub);font-size:11.5px}.snap-h b{font-size:13.5px}.snap-h em{font-style:normal;color:var(--dim);font-size:11.5px}
+@media (max-width:900px){.snap-h{grid-template-columns:1fr 1fr}}
+.snap-g{margin:14px 0 6px;font-size:13.5px}
+.snap-t td,.snap-t th{padding:6px 8px;font-size:12.5px;white-space:nowrap}
+.snap-t td.snap-top{color:var(--pri-d);font-weight:700;background:#eef3fd}
+.snap-list td,.snap-list th{padding:8px 10px;white-space:nowrap}
 .pol-strip{display:inline-flex;align-items:center;gap:10px;flex-wrap:wrap}
 .pol-ic{width:24px;height:24px;border-radius:7px;background:#e8f3ff;color:#2a6fd6;display:inline-flex;align-items:center;justify-content:center;font-weight:700}
 .pol-new{color:#127a45;background:#e3f6ea;border-radius:6px;padding:1px 7px;font-size:11.5px}
@@ -4502,6 +4516,42 @@ async function loadDecisions(){
   if(error){ _decErr=error.message; return; }
   _decErr=''; _decisions=data||[];
 }
+/* 지금 화면 그대로의 비교표 (상품별 우리 단가 · 상부별 단가 · 최고가 · 차이) */
+function buildCmpSnapshot(){
+  const ym=curMonthKey(), B=cmpBasis(ym);
+  const src=(SKY.cmpSrc||[]).slice().sort((a,b)=>(a.pos||0)-(b.pos||0));
+  const rows=boardRows().map(r=>({l:r.label, cat:r.cat, tv:r.tv, in:r.in, our:r.our, base:r.base, grade:r.grade,
+    v:src.map(s=>cmpVal(s.id,r.ri)||0), mkt:r.mkt||0, by:r.by.join('·'), gap:r.gap}));
+  const avg=g=>{ const xs=rows.filter(r=>r.cat===g&&r.gap!=null).map(r=>r.gap); return xs.length? Math.round(xs.reduce((a,b)=>a+b,0)/xs.length):null; };
+  const mr=monthCache[ym]||{};
+  return {v:2, ym, at:new Date().toISOString(),
+    basis:{label:B.label, manual:B.manual, eff_at:B.eff_at||null, saved_at:B.saved_at||null, hist_id:B.hist_id||null},
+    our:{feeAt:mr.updated_at||null, feeBy:mr.updated_by||'', grade: selIN&&selTV? selIN+'×'+selTV : '', gradeU:+gradeU||0,
+         mx:(SKY.activeMx&&SKY.activeMx.label)||'', gift:!!showGift},
+    vendors:src.map(s=>s.name), rows, avg:{'사은품형':avg('사은품형'),'홈30%':avg('홈30%')}};
+}
+/* 얼려 둔 비교표 보기 */
+function showCmpSnapshot(S, title){
+  if(!S||!S.rows){ alert('이 기록에는 비교표가 없습니다 (비교표 저장 기능 전 기록)'); return; }
+  const V=S.vendors||[], cats=[['홈30%','번들 IPTV · 홈30%'],['사은품형','번들 IPTV · 일반(사은품형)']];
+  const b=S.basis||{}, o=S.our||{};
+  const head='<div class="snap-h">'
+    + '<div><small>비교 기준</small><b>'+esc(b.label||'—')+'</b>'+(b.manual? ' <span class="pol-man">+ 직접 수정 '+b.manual+'칸</span>':'')
+      + (b.saved_at? '<em>상부정책 '+esc(b.saved_at)+' 저장</em>':'')+'</div>'
+    + '<div><small>우리 단가</small><b>'+(+String(S.ym||'').slice(5))+'월 수수료표</b><em>'+(o.feeAt? esc(fmtDate(o.feeAt))+' 수정본':'')+(o.gift?' · 상품권 포함':'')+'</em></div>'
+    + '<div><small>그레이드</small><b>'+esc(o.grade||'없음')+(o.gradeU?' · +'+fmtN(o.gradeU)+'원':'')+'</b><em>'+esc(o.mx||'')+'</em></div>'
+    + '<div><small>평균 차이</small><b>'+[['사은품형','일반'],['홈30%','홈30%']].filter(([k])=>S.avg&&S.avg[k]!=null).map(([k,l])=>l+' <span class="'+(S.avg[k]<0?'cn':'cp')+'">'+(S.avg[k]>0?'+':'')+fmtMan(S.avg[k])+'</span>').join(' · ')+'</b><em>'+esc(fmtDate(S.at))+' 기준</em></div></div>';
+  const tbl=cats.map(([k,l])=>{ const rs=S.rows.filter(r=>r.cat===k); if(!rs.length) return '';
+    return '<h4 class="snap-g">'+esc(l)+'</h4><div class="tw" style="max-height:none"><table class="t snap-t"><thead><tr><th>TV</th><th>인터넷</th><th class="n">우리</th>'
+      + V.map(v=>'<th class="n">'+esc(v)+'</th>').join('')+'<th class="n">시장 최고</th><th class="n">차이</th></tr></thead><tbody>'
+      + rs.map(r=>{ const top=r.mkt;
+          return '<tr><td>'+esc(r.tv)+'</td><td>'+esc(r.in)+'</td><td class="n b" title="정책·상품권 '+fmtN(r.base)+' + 그레이드 '+fmtN(r.grade)+'">'+fmtN(r.our)+'</td>'
+            + (r.v||[]).map(x=>'<td class="n'+(x&&x===top?' snap-top':'')+'">'+(x? fmtN(x) : '<span class="dim">—</span>')+'</td>').join('')
+            + '<td class="n">'+(top? fmtN(top):'<span class="dim">—</span>')+'</td>'
+            + '<td class="n"><b class="'+(r.gap==null?'dim':r.gap<0?'cn':'cp')+'">'+(r.gap==null?'—':(r.gap>0?'+':'')+fmtN(r.gap))+'</b></td></tr>'; }).join('')
+      + '</tbody></table></div>'; }).join('');
+  openModal(title||'당시 비교표', head+tbl+'<p class="hint" style="margin:10px 0 0">저장된 그대로의 표입니다. 이후 단가가 바뀌어도 이 표는 바뀌지 않습니다. 굵은 파란 칸 = 그 상품의 최고가.</p>', {wide:true});
+}
 function decSnapshot(){
   const rows=boardRows().filter(r=>r.gap!=null).sort((a,b)=>a.gap-b.gap);
   const avg=g=>{ const xs=rows.filter(r=>r.cat===g).map(r=>r.gap); return xs.length? Math.round(xs.reduce((a,b)=>a+b,0)/xs.length):null; };
@@ -4509,7 +4559,8 @@ function decSnapshot(){
   return {ym:curMonthKey(), gradeAt: selIN&&selTV? selIN+'×'+selTV : '',
     avg:{'사은품형':avg('사은품형'),'홈30%':avg('홈30%')},
     worst:rows.slice(0,5).map(r=>({p:r.label,our:r.our,mkt:r.mkt,by:r.by.join('·'),gap:r.gap})),
-    wl: wl? {at:wl.at, months:Object.fromEntries(Object.entries(wl.months||{}).slice(-4).map(([k,v])=>[k,{rcv:(v.rcvIN||0)+(v.rcvTV||0),op:(v.opIN||0)+(v.opTV||0)}]))} : null};
+    wl: wl? {at:wl.at, months:Object.fromEntries(Object.entries(wl.months||{}).slice(-4).map(([k,v])=>[k,{rcvIN:v.rcvIN||0,rcvTV:v.rcvTV||0,rcv:(v.rcvIN||0)+(v.rcvTV||0),opIN:v.opIN||0,opTV:v.opTV||0,op:(v.opIN||0)+(v.opTV||0)}]))} : null,
+    table: buildCmpSnapshot()};
 }
 function decAuthorDefault(){
   if(canEdit()&&sbUser) return String(userLabel(sbUser)).slice(0,40);
@@ -4565,6 +4616,10 @@ async function deleteDecision(id){
   if(error){ alert('삭제하지 못했습니다: '+error.message); return; }
   await loadDecisions(); renderBoard();
 }
+function showDecTable(id){
+  const d=(_decisions||[]).find(x=>x.id===id); if(!d) return;
+  showCmpSnapshot(d.snapshot&&d.snapshot.table, fmtDate(d.created_at)+' '+d.kind+(d.target?' → '+d.target:'')+' · 당시 비교표');
+}
 function fmtDate(t){ const d=new Date(t); if(isNaN(d)) return ''; return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')+' '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0'); }
 const DEC_CLS={'유지':'k-keep','이관':'k-move','보류':'k-hold','본사 단가 요청':'k-ask','재개':'k-back','후속':'k-follow'};
 
@@ -4572,8 +4627,10 @@ function decItemHtml(d){
   const kids=(_decisions||[]).filter(x=>x.parent_id===d.id).sort((a,b)=>new Date(a.created_at)-new Date(b.created_at));
   const s=d.snapshot||{};
   const ev=[];
+  if(s.table&&s.table.basis) ev.push('비교 기준 <b>'+esc(s.table.basis.label||'')+'</b>'+(s.table.basis.manual?' + 직접 수정 '+s.table.basis.manual+'칸':'')
+      +(s.table.our&&s.table.our.feeAt?' · 우리 단가 '+(+String(s.table.ym).slice(5))+'월 수수료표 ('+esc(fmtDate(s.table.our.feeAt))+' 수정본)':''));
   if(s.avg&&(s.avg['사은품형']!=null||s.avg['홈30%']!=null))
-    ev.push('평균 부족액 '+[['사은품형','IPTV 사은품형'],['홈30%','홈30%']].filter(([k])=>s.avg[k]!=null).map(([k,l])=>l+' <b class="'+(s.avg[k]<0?'cn':'cp')+'">'+(s.avg[k]>0?'+':'')+fmtMan(s.avg[k])+'</b>').join(' · ')
+    ev.push('평균 부족액 '+[['사은품형','IPTV 일반'],['홈30%','홈30%']].filter(([k])=>s.avg[k]!=null).map(([k,l])=>l+' <b class="'+(s.avg[k]<0?'cn':'cp')+'">'+(s.avg[k]>0?'+':'')+fmtMan(s.avg[k])+'</b>').join(' · ')
             +(s.gradeAt?' <span class="dim">(그레이드 '+esc(s.gradeAt)+' 포함)</span>':''));
   if(s.worst&&s.worst.length) ev.push('가장 큰 차이 '+esc(s.worst[0].p)+' : 우리 '+fmtMan(s.worst[0].our)+' vs '+esc(s.worst[0].by||'시장')+' '+fmtMan(s.worst[0].mkt));
   if(s.wl&&s.wl.months){ const ms=Object.entries(s.wl.months); if(ms.length) ev.push('우리 코드 접수 '+ms.map(([k,v])=>(+k.slice(5))+'월 '+fmtN(v.rcv)).join(' → ')); }
@@ -4587,7 +4644,8 @@ function decItemHtml(d){
     + (d.review?'<div class="dec-s">재검토 · '+esc(d.review)+'</div>':'')
     + kids.map(k=>'<div class="dec-kid"><div class="dec-h"><span class="dec-k k-follow">후속</span><span class="dec-d">'+esc(fmtDate(k.created_at))+' · '+esc(k.author)+'</span>'
         +(canEdit()?'<button class="dec-x" title="삭제 (관리자)" onclick="deleteDecision('+k.id+')">✕</button>':'')+'</div><div class="dec-r">'+esc(k.reason).replace(/\n/g,'<br>')+'</div></div>').join('')
-    + '<button class="ghost sm dec-add" onclick="openDecisionForm('+d.id+')">+ 결과 · 후속 남기기</button>'
+    + '<div class="dec-btns">'+(s.table&&s.table.rows? '<button class="soft sm" onclick="showDecTable('+d.id+')">당시 비교표 보기</button>':'')
+    + '<button class="ghost sm" onclick="openDecisionForm('+d.id+')">+ 결과 · 후속 남기기</button></div>'
     + '</div>';
 }
 const fmtMan=n=> n==null?'—' : (Math.abs(n)>=10000? (Math.round(n/1000)/10).toLocaleString('ko-KR')+'만' : fmtN(n))+'원';
@@ -4676,7 +4734,31 @@ async function renderBoard(){
        : !top.length? '<div class="none">아직 기록이 없습니다. 이관 · 유지 같은 결정을 내리면 사유와 함께 남겨두세요.</div>'
        : '<div class="dec-list">'+top.map(decItemHtml).join('')+'</div>')
     + '<div class="foot-note"><span>누구나 기록할 수 있고, 고치지는 않습니다(결과는 <b>후속</b>으로 이어 붙임). 삭제는 관리자만 할 수 있어요.</span></div></div>';
+  // ④ 시장가 기록 (불러올 때마다 자동)
+  if(_snaps===null){ try{ await loadSnaps(); }catch(e){ _snapErr=e.message; _snaps=[]; } }
+  const sn=(_snaps||[]);
+  h+='<div class="card"><div class="card-h"><h2><span class="ib c2">'+ICO.grid+'</span>④ 시장가 기록</h2>'
+    +'<span class="hint">상부정책을 불러올 때마다 그 시점의 비교표가 자동으로 남습니다</span></div>'
+    + (_snapErr? '<div class="none">기록을 불러오지 못했습니다: '+esc(_snapErr)+'</div>'
+       : !sn.length? '<div class="none">아직 기록이 없습니다. 시장가 입력 탭에서 상부정책을 불러오면 쌓입니다.</div>'
+       : '<div class="tw" style="max-height:none"><table class="t snap-list"><thead><tr><th>불러온 때</th><th>상부정책 시점</th><th>월</th><th class="n">평균 차이 · 일반</th><th class="n">홈30%</th><th>불러온 사람</th><th></th></tr></thead><tbody>'
+         + sn.map(x=>{ const a=(x.data&&x.data.avg)||{}; const f=v=> v==null?'<span class="dim">—</span>':'<b class="'+(v<0?'cn':'cp')+'">'+(v>0?'+':'')+fmtMan(v)+'</b>';
+             return '<tr><td>'+esc(fmtDate(x.created_at))+'</td><td>'+esc(polWhen(x.src&&x.src.eff_at))+' 적용분</td><td>'+(+x.month.slice(5))+'월</td>'
+               +'<td class="n">'+f(a['사은품형'])+'</td><td class="n">'+f(a['홈30%'])+'</td><td>'+esc(x.by_name||'')+'</td>'
+               +'<td class="n"><button class="soft sm" onclick="showSnap('+x.id+')">비교표</button></td></tr>'; }).join('')
+         + '</tbody></table></div>');
+  h+='</div>';
   el.innerHTML=h;
+}
+let _snaps=null, _snapErr='';
+async function loadSnaps(){
+  const {data,error}=await sb.from('sky_market_snapshots').select('id,created_at,month,by_name,src,data').order('created_at',{ascending:false}).limit(60);
+  if(error){ _snapErr=error.message; _snaps=[]; return; }
+  _snapErr=''; _snaps=data||[];
+}
+function showSnap(id){
+  const x=(_snaps||[]).find(v=>v.id===id); if(!x) return;
+  showCmpSnapshot(x.data, '시장가 기록 · '+polWhen(x.src&&x.src.eff_at)+' 적용분 ('+fmtDate(x.created_at)+' 불러옴)');
 }
 
 // ══════════════════════════════════════════════════════════════
@@ -4684,13 +4766,21 @@ async function renderBoard(){
 //   상부정책 › SKY › 유선 의 그 달 마지막 적용분을 읽어
 //   비교 칸 이름이 같은 상부의 단가를 채운다. (관리자만)
 // ══════════════════════════════════════════════════════════════
-let _polInfo=null;   // {ym, eff_at, saved_at, author, vendors, data}
-async function polFetch(ym){
-  const {data,error}=await sb.rpc('sky_policy_market',{p_month:ym});
+let _polInfo=null;   // {ym, hist_id, eff_at, saved_at, author, vendors, data}
+let _polVers=null;   // {ym, list:[{id, eff_at, saved_at, author}]}
+async function polFetchVersions(ym){
+  const {data,error}=await sb.rpc('sky_policy_versions',{p_month:ym});
+  if(error) throw new Error(error.message);
+  _polVers={ym, list:Array.isArray(data)? data : []};
+  return _polVers;
+}
+async function polFetchAt(ym, id){
+  const {data,error}=await sb.rpc('sky_policy_market_at',{p_id:id});
   if(error) throw new Error(error.message);
   _polInfo= data? {ym, ...data} : {ym, none:true};
   return _polInfo;
 }
+const polWhen=t=>{ t=String(t||''); return t? (+t.slice(5,7))+'/'+(+t.slice(8,10))+' '+t.slice(11,16) : ''; };
 /* 상부정책 줄 → 대시보드 수수료표 줄 번호 */
 function polMap(P){
   const ns=s=>String(s||'').replace(/\s+/g,'');
@@ -4713,20 +4803,42 @@ function polMap(P){
   return {cells:[...seen.values()], unmatched, vend};
 }
 function polImportInfo(ym){ return (SKY.settings||{})['policy_import:'+ym]||null; }
+/* 지금 시장가 칸이 어디서 왔는지 : 불러온 시점 + 그 뒤 직접 고친 칸 수 */
+function cmpBasis(ym){
+  ym=ym||curMonthKey();
+  const last=polImportInfo(ym); if(!last) return {label:'직접 입력', manual:null};
+  let manual=0;
+  if(last.vals){
+    const ids=new Set([...Object.keys(last.vals), ...Object.keys(SKY.cmpVals||{})]);
+    ids.forEach(id=>{ const a=last.vals[id]||{}, b=(SKY.cmpVals||{})[id]||{};
+      new Set([...Object.keys(a),...Object.keys(b)]).forEach(ri=>{ if((+a[ri]||0)!==(+b[ri]||0)) manual++; }); });
+  }
+  return {label:'상부정책 '+polWhen(last.eff_at)+' 적용분', manual: last.vals? manual : null, eff_at:last.eff_at, saved_at:last.saved_at, hist_id:last.hist_id||null, at:last.at, by:last.by};
+}
 let _polStripHtml='';
 function polStripSet(html){ _polStripHtml=html; const el=document.getElementById('pol-strip'); if(el) el.innerHTML=html; }
-async function polStripRefresh(){
+let _polSel=null;   // 고른 시점(이력 번호)
+async function polStripRefresh(pick){
   const el={set innerHTML(v){ polStripSet(v); }};
-  if(!canEdit()){ el.innerHTML='<span class="dim">상부정책 불러오기는 관리자 로그인 후</span>'; return; }
-  const ym=curMonthKey();
-  el.innerHTML='<span class="hint">상부정책 확인 중…</span>';
-  try{ await polFetch(ym); }catch(e){ el.innerHTML='<span class="hint">상부정책을 읽지 못했습니다: '+esc(e.message)+'</span>'; return; }
-  const P=_polInfo, last=polImportInfo(ym);
-  if(P.none){ el.innerHTML='<span class="hint">상부정책에 '+(+ym.slice(5))+'월 SKY 단가가 아직 없습니다.</span>'; return; }
-  const fresh= !last || last.saved_at!==P.saved_at || last.eff_at!==P.eff_at;
-  el.innerHTML='<span title="'+esc((P.author||'')+' · '+String(P.saved_at||'')+' 저장'+(last?' · 마지막 불러오기 '+fmtDate(last.at):''))+'">상부정책 <b>'+esc(String(P.eff_at||'').slice(5,10).replace('-','/'))+' 적용분</b>'
-    + (fresh? ' <b class="pol-new">새 단가</b>' : ' <span class="dim">· 불러온 단가와 같음</span>')+'</span>'
-    + '<button class="'+(fresh?'primary':'ghost')+' sm" onclick="polPreview()">상부정책 불러오기</button>';
+  const ym=curMonthKey(), B=cmpBasis(ym);
+  const basis='<span class="pol-basis" title="'+esc(B.at? '불러온 때 '+fmtDate(B.at)+(B.by?' · '+B.by:'') : '')+'">지금 비교 기준 <b>'+esc(B.label)+'</b>'+(B.manual? ' <span class="pol-man">+ 직접 수정 '+B.manual+'칸</span>':'')+'</span>';
+  if(!canEdit()){ el.innerHTML=basis; return; }
+  el.innerHTML=basis+'<span class="hint">상부정책 확인 중…</span>';
+  try{
+    if(!_polVers||_polVers.ym!==ym||pick===undefined) await polFetchVersions(ym);
+    const L=_polVers.list;
+    if(!L.length){ el.innerHTML=basis+'<span class="dim">상부정책에 '+(+ym.slice(5))+'월 SKY 단가가 아직 없습니다</span>'; return; }
+    if(pick!==undefined&&pick!==null) _polSel=+pick;
+    if(!_polSel||!L.some(v=>v.id===_polSel)) _polSel=L[0].id;
+    if(!_polInfo||_polInfo.hist_id!==_polSel) await polFetchAt(ym,_polSel);
+  }catch(e){ el.innerHTML=basis+'<span class="hint">상부정책을 읽지 못했습니다: '+esc(e.message)+'</span>'; return; }
+  const L=_polVers.list, P=_polInfo, last=polImportInfo(ym);
+  const same= last && (last.hist_id? last.hist_id===P.hist_id : (last.eff_at===P.eff_at&&last.saved_at===P.saved_at));
+  el.innerHTML=basis
+    + '<span class="pol-pick">상부정책 시점 <select class="fi sm" onchange="polStripRefresh(this.value)">'
+    + L.map((v,k)=>'<option value="'+v.id+'"'+(v.id===_polSel?' selected':'')+'>'+esc(polWhen(v.eff_at))+' 적용분'+(k===0?' (최신)':'')+' · '+esc(String(v.author||'').replace(/\s*(사원|대리|과장|팀장|부장)$/,''))+'</option>').join('')
+    + '</select>'+(same? '<span class="dim">불러온 시점</span>' : (_polSel===L[0].id&&!same? '<b class="pol-new">새 단가</b>':''))+'</span>'
+    + '<button class="'+(same?'ghost':'primary')+' sm" onclick="polPreview()">불러오기</button>';
 }
 function polPreview(){
   const P=_polInfo; if(!P||P.none) return;
@@ -4738,13 +4850,13 @@ function polPreview(){
     const cur=cmpVal(s.id,c.ri)||0; if(cur===c.v){ same++; return; }
     chg++; (per[s.name]=per[s.name]||[]).push(c.label+' '+(cur?fmtN(cur):'빈칸')+' → '+(c.v?fmtN(c.v):'빈칸')); });
   openModal('상부정책에서 시장가 불러오기',
-    '<p class="sub" style="margin:0 0 10px">상부정책 › SKY › 유선 <b>'+esc(P.eff_at)+' 적용분</b>을 '+(+P.ym.slice(5))+'월 시장가 칸에 넣습니다.</p>'
+    '<p class="sub" style="margin:0 0 10px">상부정책 › SKY › 유선 <b>'+esc(P.eff_at)+' 적용분</b> ('+esc(P.author||'')+' · '+esc(P.saved_at||'')+' 저장)을 '+(+P.ym.slice(5))+'월 시장가 칸에 넣습니다.<br>불러오면 이 시점의 비교표가 <b>시장가 기록</b>에 자동으로 남습니다.</p>'
     + '<div class="pol-pv">'+(chg? Object.entries(per).map(([n,xs])=>'<details><summary><b>'+esc(n)+'</b> '+xs.length+'칸 바뀜</summary><div>'+xs.map(esc).join('<br>')+'</div></details>').join('')
          : '<div class="none" style="padding:8px">바뀌는 칸이 없습니다 ('+same+'칸 같음)</div>')+'</div>'
     + (skipV.length? '<p class="hint">비교 칸이 없어 건너뜀: '+skipV.map(esc).join(', ')+(skipV.some(v=>v!=='우리정보'&&v!=='도매가이드')?' — 필요하면 "+ 상부 추가" 후 다시 불러오세요':'')+'</p>':'')
     + (M.unmatched.length? '<p class="hint">수수료표에 없는 상품이라 건너뜀: '+M.unmatched.map(esc).join(', ')+'</p>':'')
     + '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button class="ghost" onclick="closeModal()">취소</button>'
-    + '<button class="primary" onclick="polApply()">'+(chg? chg+'칸 반영':'불러온 것으로 표시')+'</button></div>', {wide:true});
+    + '<button class="primary" onclick="polApply()">'+(chg? chg+'칸 반영하고 기록':'이 시점으로 기록')+'</button></div>', {wide:true});
 }
 async function polApply(){
   const P=_polInfo; if(!P||P.none||!canEdit()) return;
@@ -4760,10 +4872,17 @@ async function polApply(){
     touched.add(s.id); });
   if(touched.size){ touched.forEach(id=>_cmpDirty.add(id)); clearTimeout(_cmpSaveTimer); _cmpSaveTimer=null;
     const ok=await sbSaveCompareNow(); if(ok===false){ showGsStatus('⚠ 시장가 저장 실패 — 다시 시도하세요',false); return; } }
-  await sbSaveSetting('policy_import:'+P.ym,{eff_at:P.eff_at, saved_at:P.saved_at, at:new Date().toISOString(), by:userLabel(sbUser), cells:nCell});
-  _cmpAll=null;
-  closeModal(); renderCompare(); renderHeadroom(); polStripRefresh();
-  showGsStatus('상부정책 '+String(P.eff_at||'').slice(5,10).replace('-','/')+' 적용분을 시장가에 반영했습니다');
+  // 불러온 값 그대로를 기억해 두면, 나중에 직접 고친 칸을 셀 수 있다
+  const vals={}; (SKY.cmpSrc||[]).forEach(s=>{ const v=(SKY.cmpVals||{})[s.id]; if(v&&Object.keys(v).length) vals[s.id]={...v}; });
+  const by=String(userLabel(sbUser)).slice(0,40);
+  await sbSaveSetting('policy_import:'+P.ym,{hist_id:P.hist_id, eff_at:P.eff_at, saved_at:P.saved_at, author:P.author||'', at:new Date().toISOString(), by, cells:nCell, vals});
+  // 그 시점의 비교표를 기록으로 남긴다 (판단 기록이 없어도)
+  const snap=buildCmpSnapshot();
+  const {error:se}=await sb.from('sky_market_snapshots').insert({month:P.ym, by_name:by, kind:'policy',
+    src:{hist_id:P.hist_id, eff_at:P.eff_at, saved_at:P.saved_at, author:P.author||''}, data:snap});
+  _cmpAll=null; _snaps=null;
+  closeModal(); renderCompare(); renderHeadroom(); polStripRefresh(P.hist_id);
+  showGsStatus('상부정책 '+polWhen(P.eff_at)+' 적용분을 반영했습니다'+(se?' — ⚠ 비교표 기록은 저장하지 못했습니다: '+se.message:' · 비교표를 기록했습니다'), !se);
 }
 
 // ══════════════════════════════════════════════════════════════
