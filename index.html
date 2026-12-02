@@ -692,6 +692,10 @@ body.mode-report .mp-m.on.has::after{background:var(--acc)}
 .pol-ctl{display:flex;align-items:center;gap:6px}
 .pol-sel{height:34px;padding:0 10px;font:inherit;font-size:13.5px;font-weight:600;border-radius:9px;border:1.5px solid var(--pri);color:var(--pri-d);background:#fff;cursor:pointer}
 .pol-row .pol-new{font-size:12px}
+.pol-row.pv{background:#fff8e6;border-radius:12px;padding:10px 12px;margin:-4px -6px 0}
+.pol-row.pv .pol-ic{background:#ffe9b3}
+.pol-row.pv .pol-s b{color:#a8650a}
+.fi.num.is-pv:disabled{background:#fffaf0;color:var(--text);opacity:1;border-color:#f3dfb0}
 .pol-basis{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}
 .pol-man{color:#a8650a;background:#fff3dc;border-radius:6px;padding:1px 7px;font-size:11.5px;font-weight:600}
 .pol-pick{display:inline-flex;align-items:center;gap:6px}
@@ -1976,7 +1980,7 @@ document.addEventListener('focusout',()=>{
 function rerenderAll(){
   renderTable(); renderGrade(); renderSideInfo();
   const on=(document.querySelector('.page.on')||{}).id||'';
-  if(on==='page-compare'){ renderCompare(); renderHeadroom(); if(typeof polStripRefresh==='function'){ _polInfo=null; polStripRefresh(); if(cmTab==='board') renderBoard(); } }
+  if(on==='page-compare'){ renderCompare(); renderHeadroom(); if(typeof polStripRefresh==='function'){ _polInfo=null; _cmpPreview=null; polStripRefresh(); if(cmTab==='board') renderBoard(); } }
   if(on.startsWith('page-r')) initReport();
   if(on==='page-goal') renderGoal();
   if(on==='page-history') renderHistory();
@@ -4233,7 +4237,7 @@ function initCompare(){
     let t=cmTab; try{ t=localStorage.getItem('sky_cmTab')||t; }catch(e){}
     cmSetTab(t==='board'?'board':'input');
     polStripRefresh();
-    if(_snaps===null) loadSnaps().then(()=>polStripRefresh(_polSel)).catch(()=>{});
+    if(_snaps===null) loadSnaps().then(()=>{ if(!_cmpPreview) polStripRefresh(null); }).catch(()=>{});
   }
 }
 
@@ -4279,7 +4283,13 @@ function getGradeByCount(cnt, rowIdx){
   return gradeU||0;
 }
 
+/* 날짜를 고르면 저장 전에 그 시점 단가로 '미리 보기' — 표·차이·여력·판단 보드가 모두 그 값으로 보인다 */
+let _cmpPreview=null;   // {ym, hist_id, eff_at, vals:{srcId:{ri:v}}}
 function cmpVal(srcId, rowIdx){
+  if(_cmpPreview&&_cmpPreview.ym===curMonthKey()) return +((_cmpPreview.vals[srcId]||{})[rowIdx])||0;
+  return cmpValRaw(srcId,rowIdx);
+}
+function cmpValRaw(srcId, rowIdx){
   const m=SKY.cmpVals[srcId]; if(!m) return 0;
   return +m[rowIdx]||0;
 }
@@ -4397,7 +4407,7 @@ function renderCompare(){
             +' onchange="marketPriceData[\''+key+'\']=parseInt(String(this.value).replace(/[^\\d]/g,\'\'))||0;saveMarketPrices();refreshCompareKeepFocus(this)"></td>')
        + '<td class="n">'+diffCell(our-m,m)+'</td>'
        + SRC.map((s,k)=>{ const v=cmpVal(s.id,r.rowIdx), top=mi.auto&&v===m&&mi.names.length, odd=mi.odd&&mi.odd.includes(s.id);
-           return '<td class="n src'+(k===0?' gl2':'')+'"><input class="fi num'+(top?' is-top':'')+(odd?' is-odd':'')+'" value="'+(v||'')+'" placeholder="입력" '+(ro?'disabled':'')
+           return '<td class="n src'+(k===0?' gl2':'')+'"><input class="fi num'+(top?' is-top':'')+(odd?' is-odd':'')+(_cmpPreview?' is-pv':'')+'" value="'+(v||'')+'" placeholder="입력" '+(ro||_cmpPreview?'disabled':'')
            +(odd?' title="다른 상부('+fmtN(mi.med)+'원 안팎)보다 1.5배 넘게 높아 시장단가에서 뺐습니다 — 0 이 하나 더 들어간 건 아닌지 확인하세요"':'')
            +' onchange="setCmpVal('+s.id+','+r.rowIdx+',parseInt(String(this.value).replace(/[^\\d]/g,\'\'))||0);refreshCompareKeepFocus(this)"></td>'; }).join('')
        + '</tr>';
@@ -4804,6 +4814,7 @@ function polImportInfo(ym){ return (SKY.settings||{})['policy_import:'+ym]||null
 /* 지금 시장가 칸이 어디서 왔는지 : 불러온 시점 + 그 뒤 직접 고친 칸 수 */
 function cmpBasis(ym){
   ym=ym||curMonthKey();
+  if(_cmpPreview&&_cmpPreview.ym===ym) return {label:'상부정책 '+polWhen(_cmpPreview.eff_at)+' 적용분 (미리보기 · 저장 안 함)', manual:0, eff_at:_cmpPreview.eff_at, hist_id:_cmpPreview.hist_id, preview:true};
   const last=polImportInfo(ym); if(!last) return {label:'직접 입력', manual:null};
   let manual=0;
   if(last.vals){
@@ -4837,6 +4848,23 @@ async function polStripRefresh(pick){
   }catch(e){ el.innerHTML=frame('<span class="hint">상부정책을 읽지 못했습니다: '+esc(e.message)+'</span>'); return; }
   const L=_polVers.list, P=_polInfo;
   const same= last && (last.hist_id? last.hist_id===P.hist_id : (last.eff_at===P.eff_at&&last.saved_at===P.saved_at));
+  // 고른 시점이 표에 저장된 시점과 다르면 → 그 시점 단가로 미리 보여 준다
+  const wantPv= pick!==undefined && pick!==null && !same && !P.none;
+  const hadPv=!!_cmpPreview;
+  if(wantPv){
+    const ns=x=>String(x||'').replace(/\s+/g,''), srcBy=Object.fromEntries((SKY.cmpSrc||[]).map(x=>[ns(x.name),x]));
+    const vals={}; polMap(P).cells.forEach(c=>{ const x=srcBy[ns(c.vendor)]; if(!x||!c.v) return; (vals[x.id]=vals[x.id]||{})[c.ri]=c.v; });
+    _cmpPreview={ym, hist_id:P.hist_id, eff_at:P.eff_at, vals};
+  } else if(same||pick===null) _cmpPreview=null;
+  if(wantPv||hadPv!==!!_cmpPreview){ renderCompare(); renderHeadroom(); if(cmTab==='board') renderBoard(); }
+  if(_cmpPreview){
+    el.innerHTML='<div class="pol-row pv"><span class="pol-ic">👀</span><div class="pol-txt"><div class="pol-t">'+esc(polWhenK(P.eff_at))+' 단가로 미리 보는 중</div>'
+      + '<div class="pol-s">아래 표가 이 시점 상부정책 단가로 바뀌어 보입니다. <b>아직 저장되지 않았어요.</b>'+(last?' 저장된 단가는 '+esc(polWhenK(last.eff_at))+' 것입니다.':'')+'</div></div>'
+      + '<div class="pol-ctl"><select class="pol-sel" onchange="polStripRefresh(this.value)">'
+      + L.map((v,k)=>'<option value="'+v.id+'"'+(v.id===_polSel?' selected':'')+'>'+esc(polWhenK(v.eff_at))+(k===0?'  (최신)':'')+'</option>').join('')
+      + '</select><button class="primary sm" onclick="polPreview()">이 단가로 저장</button><button class="ghost sm" onclick="polPreviewCancel()">원래대로</button></div></div>';
+    return;
+  }
   const newer= L[0].id!==(last&&last.hist_id) && !(last&&!last.hist_id&&last.eff_at===L[0].eff_at);
   el.innerHTML=frame('<div class="pol-ctl">'
     + '<select class="pol-sel" onchange="polStripRefresh(this.value)" title="상부정책관리에 저장된 시점 중 하나를 고르세요">'
@@ -4846,6 +4874,12 @@ async function polStripRefresh(pick){
            : '<button class="primary sm" onclick="polPreview()">이 시점 단가로 바꾸기</button>')
     + '</div>'
     + (newer&&_polSel===L[0].id&&!same? '<span class="pol-new">새 단가가 올라왔어요</span>':''));
+}
+function polPreviewCancel(){
+  const last=polImportInfo(curMonthKey());
+  _cmpPreview=null; _polSel= last&&last.hist_id? last.hist_id : null; _polInfo=null;
+  renderCompare(); renderHeadroom(); if(cmTab==='board') renderBoard();
+  polStripRefresh(null);
 }
 async function openSnapList(){
   if(_snaps===null){ try{ await loadSnaps(); }catch(e){ _snaps=[]; } }
@@ -4871,7 +4905,7 @@ function polPreview(){
   const skipV=M.vend.filter(v=>!srcBy[ns(v)]);
   const per={}; let chg=0, same=0;
   M.cells.forEach(c=>{ const s=srcBy[ns(c.vendor)]; if(!s) return;
-    const cur=cmpVal(s.id,c.ri)||0; if(cur===c.v){ same++; return; }
+    const cur=cmpValRaw(s.id,c.ri)||0; if(cur===c.v){ same++; return; }
     chg++; (per[s.name]=per[s.name]||[]).push(c.label+' '+(cur?fmtN(cur):'빈칸')+' → '+(c.v?fmtN(c.v):'빈칸')); });
   openModal('상부정책에서 시장가 불러오기',
     '<p class="sub" style="margin:0 0 10px">아래 표의 상부 단가를 상부정책관리 <b>'+esc(polWhenK(P.eff_at))+'</b> 단가로 바꿉니다. <span class="dim">('+esc(P.author||'')+' 저장)</span><br>바꾼 뒤의 비교표는 <b>지난 비교표</b>에 자동으로 저장됩니다.</p>'
@@ -4887,9 +4921,10 @@ async function polApply(){
   if(P.ym!==curMonthKey()||SKY.cmpYm!==P.ym||_switching||_monthLoading){ closeModal(); showGsStatus('⚠ 보는 달이 바뀌는 중이라 반영하지 않았습니다 — 다시 불러오세요',false); return; }
   const ns=s=>String(s||'').replace(/\s+/g,'');
   const srcBy=Object.fromEntries((SKY.cmpSrc||[]).map(s=>[ns(s.name),s]));
+  _cmpPreview=null;
   const touched=new Set(); let nCell=0;
   polMap(P).cells.forEach(c=>{ const s=srcBy[ns(c.vendor)]; if(!s) return;
-    if((cmpVal(s.id,c.ri)||0)===c.v) return;
+    if((cmpValRaw(s.id,c.ri)||0)===c.v) return;
     nCell++;
     if(!SKY.cmpVals[s.id]) SKY.cmpVals[s.id]={};
     if(c.v) SKY.cmpVals[s.id][c.ri]=c.v; else delete SKY.cmpVals[s.id][c.ri];
